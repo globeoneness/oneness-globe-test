@@ -6,7 +6,7 @@ button{width:100%;height:56px;border:0;border-radius:16px;background:#1877F2;col
 a.btn{display:block;text-align:center;line-height:56px;height:56px;border-radius:16px;background:#0A4DB8;color:#fff;font-weight:700;text-decoration:none;font-size:17px}
 ol{padding-left:20px;line-height:1.7} pre{font-size:10px;max-height:160px;overflow:auto;background:#F6F9FF;padding:8px;border-radius:10px}
 #ok{color:#1a8f4f;font-weight:700;text-align:center}</style></head><body><div class="card">
-<h2>Google Drive for bill photos</h2>
+<h2>Google Drive for bills &amp; backups</h2>
 <p>Do this <b>once</b>, on a computer if possible (or Chrome → ⋮ → <b>Desktop site</b>). Use the Google account that should keep the bills (it has 15 GB free).</p>
 <ol>
 <li>Tap <b>Copy code</b>.</li>
@@ -21,7 +21,8 @@ ol{padding-left:20px;line-height:1.7} pre{font-size:10px;max-height:160px;overfl
 <button onclick="navigator.clipboard.writeText(document.getElementById('r').textContent).then(()=>{document.getElementById('ok').textContent='✓ Copied! Now open Apps Script.'})">Copy code</button>
 <p id="ok"></p>
 <a class="btn" href="https://script.google.com/home/projects/create">Open Google Apps Script</a>
-<p style="color:#66708A;font-size:13px">Bills are saved in Drive folder <b>Oneness Globe Bills</b> → month folders. Do not delete that folder. Test copy bills go to its <b>TEST copy</b> folder.</p>
+<p style="color:#66708A;font-size:13px"><b>Already set up before?</b> Paste the new code, Save, then Deploy → <b>Manage deployments</b> → ✏ Edit → Version: <b>New version</b> → Deploy. The link stays the same.</p>
+<p style="color:#66708A;font-size:13px">Bills are saved in Drive folder <b>Oneness Globe Bills</b> → month folders. Monthly backups go to folder <b>Oneness Globe Backups</b>. Do not delete these folders. Test copy bills go to its <b>TEST copy</b> folder.</p>
 <pre id="r">// Oneness Globe — save bill photos in the company's Google Drive (free).
 // Paste into script.google.com → Deploy → Web app (Execute as: Me, Who has access: Anyone).
 // Only signed-in, active Oneness Globe users can upload. A photo can be opened
@@ -29,6 +30,7 @@ ol{padding-left:20px;line-height:1.7} pre{font-size:10px;max-height:160px;overfl
 
 const PROJECT = 'oneness-globe';
 const ROOT = 'Oneness Globe Bills';
+const BACKUPS = 'Oneness Globe Backups';
 
 function doPost(e) {
   try {
@@ -48,6 +50,14 @@ function doPost(e) {
         Utilities.newBlob(bytes, 'image/jpeg', name));
       f.setDescription(JSON.stringify({ app: 'oneness-globe', uid: me.uid, prefix: prefix }));
       return out({ id: f.getId() });
+    }
+    if (b.action === 'backup') {
+      // Only Full-access Admins can save a backup.
+      if (me.role !== 'super') return out({ error: 'only Full-access Admins can save backups' });
+      const bytes = Utilities.base64Decode(b.data);
+      const name = String(b.name || 'backup.zip').replace(/[\\/]/g, '-').slice(0, 120);
+      const f = backupFolder(prefix).createFile(Utilities.newBlob(bytes, 'application/zip', name));
+      return out({ id: f.getId(), url: f.getUrl() });
     }
     if (b.action === 'get') {
       const f = DriveApp.getFileById(String(b.id));
@@ -81,7 +91,7 @@ function whoIs(token, prefix) {
   const f = JSON.parse(r.getContentText()).fields || {};
   if (!(f.active &amp;&amp; f.active.booleanValue === true)) return null;
   const role = f.role &amp;&amp; f.role.stringValue;
-  return { uid: uid, admin: role === 'super' || role === 'restricted' };
+  return { uid: uid, role: role, admin: role === 'super' || role === 'restricted' };
 }
 
 function folder(prefix, month) {
@@ -96,6 +106,18 @@ function folder(prefix, month) {
   let f = prefix ? sub(root, 'TEST copy') : root;
   if (month) f = sub(f, month);
   return f;
+}
+
+function backupFolder(prefix) {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('backups');
+  let f;
+  try { f = id ? DriveApp.getFolderById(id) : null; } catch (x) { f = null; }
+  if (!f) {
+    f = DriveApp.createFolder(BACKUPS);
+    props.setProperty('backups', f.getId());
+  }
+  return prefix ? sub(f, 'TEST copy') : f;
 }
 
 function sub(parent, name) {
