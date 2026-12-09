@@ -43,6 +43,10 @@ service cloud.firestore {
       allow create: if signedIn() &amp;&amp; notSetUp();
       allow update: if isFull();
     }
+    match /meta/backup {
+      allow read: if isAdmin();
+      allow write: if isFull();
+    }
     match /meta/counters {
       allow read, write: if isAdmin() || (signedIn() &amp;&amp; notSetUp());
     }
@@ -275,6 +279,10 @@ service cloud.firestore {
       allow read: if t_active();
       allow create: if t_signedIn() &amp;&amp; t_notSetUp();
       allow update: if t_isFull();
+    }
+    match /test_meta/backup {
+      allow read: if t_isAdmin();
+      allow write: if t_isFull();
     }
     match /test_meta/counters {
       allow read, write: if t_isAdmin() || (t_signedIn() &amp;&amp; t_notSetUp());

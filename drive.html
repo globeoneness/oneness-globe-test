@@ -1,0 +1,109 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oneness Globe — Google Drive for bills</title>
+<style>body{font-family:system-ui,sans-serif;background:#F2F6FD;margin:0;padding:18px;color:#0E1B3D}
+.card{background:#fff;border-radius:20px;padding:18px;box-shadow:0 6px 18px rgba(10,77,184,.08)}
+button{width:100%;height:56px;border:0;border-radius:16px;background:#1877F2;color:#fff;font-size:18px;font-weight:700;margin:12px 0}
+a.btn{display:block;text-align:center;line-height:56px;height:56px;border-radius:16px;background:#0A4DB8;color:#fff;font-weight:700;text-decoration:none;font-size:17px}
+ol{padding-left:20px;line-height:1.7} pre{font-size:10px;max-height:160px;overflow:auto;background:#F6F9FF;padding:8px;border-radius:10px}
+#ok{color:#1a8f4f;font-weight:700;text-align:center}</style></head><body><div class="card">
+<h2>Google Drive for bill photos</h2>
+<p>Do this <b>once</b>, on a computer if possible (or Chrome → ⋮ → <b>Desktop site</b>). Use the Google account that should keep the bills (it has 15 GB free).</p>
+<ol>
+<li>Tap <b>Copy code</b>.</li>
+<li>Tap <b>Open Google Apps Script</b> → <b>New project</b>.</li>
+<li>Delete everything in the box, then <b>Paste</b>. Tap the 💾 Save icon. Name it <b>Oneness Globe Bills</b>.</li>
+<li>Top right: <b>Deploy</b> → <b>New deployment</b> → ⚙ → <b>Web app</b>.</li>
+<li>Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b> → <b>Deploy</b>.</li>
+<li>Tap <b>Authorize access</b> → choose your account. If you see “Google hasn’t verified this app”: <b>Advanced</b> → <b>Go to Oneness Globe Bills</b> → <b>Allow</b>. (It is your own script.)</li>
+<li>Copy the <b>Web app URL</b> (starts with https://script.google.com/macros/s/… and ends with /exec).</li>
+<li>In the app: <b>Settings</b> → paste it in <b>Google Drive link</b> → <b>Save link &amp; test</b>. You should see “✓ Google Drive works”.</li>
+</ol>
+<button onclick="navigator.clipboard.writeText(document.getElementById('r').textContent).then(()=>{document.getElementById('ok').textContent='✓ Copied! Now open Apps Script.'})">Copy code</button>
+<p id="ok"></p>
+<a class="btn" href="https://script.google.com/home/projects/create">Open Google Apps Script</a>
+<p style="color:#66708A;font-size:13px">Bills are saved in Drive folder <b>Oneness Globe Bills</b> → month folders. Do not delete that folder. Test copy bills go to its <b>TEST copy</b> folder.</p>
+<pre id="r">// Oneness Globe — save bill photos in the company's Google Drive (free).
+// Paste into script.google.com → Deploy → Web app (Execute as: Me, Who has access: Anyone).
+// Only signed-in, active Oneness Globe users can upload. A photo can be opened
+// only by the person who sent it or by an admin.
+
+const PROJECT = 'oneness-globe';
+const ROOT = 'Oneness Globe Bills';
+
+function doPost(e) {
+  try {
+    const b = JSON.parse(e.postData.contents);
+    const prefix = b.prefix === 'test_' ? 'test_' : '';
+    const me = whoIs(b.idToken, prefix);
+    if (!me) return out({ error: 'not allowed (please log in again)' });
+
+    if (b.action === 'ping') {
+      return out({ ok: true, folder: folder(prefix, null).getUrl() });
+    }
+    if (b.action === 'upload') {
+      const bytes = Utilities.base64Decode(b.data);
+      if (bytes.length &gt; 3000000) return out({ error: 'photo too big' });
+      const name = String(b.name || 'bill.jpg').replace(/[\\/]/g, '-').slice(0, 120);
+      const f = folder(prefix, String(b.month || 'unknown')).createFile(
+        Utilities.newBlob(bytes, 'image/jpeg', name));
+      f.setDescription(JSON.stringify({ app: 'oneness-globe', uid: me.uid, prefix: prefix }));
+      return out({ id: f.getId() });
+    }
+    if (b.action === 'get') {
+      const f = DriveApp.getFileById(String(b.id));
+      let meta = {};
+      try { meta = JSON.parse(f.getDescription() || '{}'); } catch (x) {}
+      if (meta.app !== 'oneness-globe') return out({ error: 'not a bill photo' });
+      if (meta.uid !== me.uid &amp;&amp; !me.admin) return out({ error: 'not allowed' });
+      return out({ data: Utilities.base64Encode(f.getBlob().getBytes()) });
+    }
+    return out({ error: 'unknown action' });
+  } catch (err) {
+    return out({ error: String(err) });
+  }
+}
+
+// The app sends the user's Firebase login token. Reading the user's own record
+// from Firestore with that token proves the login is real (Google checks it).
+function whoIs(token, prefix) {
+  if (!token) return null;
+  let uid;
+  try {
+    const p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    uid = JSON.parse(Utilities.newBlob(Utilities.base64Decode(p + '==='.slice((p.length + 3) % 4))).getDataAsString()).user_id;
+  } catch (x) { return null; }
+  if (!uid) return null;
+  const r = UrlFetchApp.fetch(
+    'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/' +
+      prefix + 'users/' + encodeURIComponent(uid),
+    { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return null;
+  const f = JSON.parse(r.getContentText()).fields || {};
+  if (!(f.active &amp;&amp; f.active.booleanValue === true)) return null;
+  const role = f.role &amp;&amp; f.role.stringValue;
+  return { uid: uid, admin: role === 'super' || role === 'restricted' };
+}
+
+function folder(prefix, month) {
+  let root;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('root');
+  try { root = id ? DriveApp.getFolderById(id) : null; } catch (x) { root = null; }
+  if (!root) {
+    root = DriveApp.createFolder(ROOT);
+    props.setProperty('root', root.getId());
+  }
+  let f = prefix ? sub(root, 'TEST copy') : root;
+  if (month) f = sub(f, month);
+  return f;
+}
+
+function sub(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function out(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+</pre></div></body></html>
