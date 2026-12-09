@@ -11,8 +11,8 @@ ol{padding-left:20px;line-height:1.7} pre{font-size:10px;max-height:160px;overfl
 <button onclick="navigator.clipboard.writeText(document.getElementById('r').textContent).then(()=>{document.getElementById('ok').textContent='✓ Copied! Now open Firebase.'})">Copy rules</button>
 <p id="ok"></p>
 <a class="btn" href="https://console.firebase.google.com/project/oneness-globe/firestore/rules">Open Firebase Rules</a>
-<p style="color:#66708A;font-size:13px">Last line should end with <b>test_timesync</b>.</p>
-<pre id="r">rules_version = &#x27;2&#x27;;
+<p style="color:#66708A;font-size:13px">Last part should end with <b>test_audits</b>.</p>
+<pre id="r">rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -21,19 +21,19 @@ service cloud.firestore {
     function userDoc() { return /databases/$(database)/documents/users/$(request.auth.uid); }
     function me() { return get(userDoc()).data; }
     function active() { return signedIn() &amp;&amp; exists(userDoc()) &amp;&amp; me().active == true; }
-    function isFull() { return active() &amp;&amp; me().role == &#x27;super&#x27;; }
-    function isAdmin() { return active() &amp;&amp; (me().role == &#x27;super&#x27; || me().role == &#x27;restricted&#x27;); }
-    function can(p) { return isFull() || (active() &amp;&amp; me().role == &#x27;restricted&#x27; &amp;&amp; p in me().perms); }
+    function isFull() { return active() &amp;&amp; me().role == 'super'; }
+    function isAdmin() { return active() &amp;&amp; (me().role == 'super' || me().role == 'restricted'); }
+    function can(p) { return isFull() || (active() &amp;&amp; me().role == 'restricted' &amp;&amp; p in me().perms); }
     function notSetUp() { return !exists(/databases/$(database)/documents/meta/setup); }
     function own() { return signedIn() &amp;&amp; request.resource.data.userId == request.auth.uid; }
     function isOwner() { return signedIn() &amp;&amp; resource.data.userId == request.auth.uid; }
     function onlyStatusChange() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly([&#x27;status&#x27;, &#x27;decidedBy&#x27;, &#x27;decidedAt&#x27;]);
+        .hasOnly(['status', 'decidedBy', 'decidedAt']);
     }
     function onlyVerification() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly([&#x27;journeyVerification&#x27;]);
+        .hasOnly(['journeyVerification']);
     }
 
     // ---------- setup &amp; settings ----------
@@ -51,27 +51,27 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isAdmin() || request.auth.uid == uid;
       allow create: if
-        (request.auth.uid == uid &amp;&amp; notSetUp() &amp;&amp; request.resource.data.role == &#x27;super&#x27;)
+        (request.auth.uid == uid &amp;&amp; notSetUp() &amp;&amp; request.resource.data.role == 'super')
         || isFull()
-        || (can(&#x27;manage_workers&#x27;) &amp;&amp; request.resource.data.role == &#x27;worker&#x27;);
+        || (can('manage_workers') &amp;&amp; request.resource.data.role == 'worker');
       allow update: if
         // full-access admins can never be demoted or disabled
-        (resource.data.role != &#x27;super&#x27;
-           || (request.resource.data.role == &#x27;super&#x27; &amp;&amp; request.resource.data.active == true))
+        (resource.data.role != 'super'
+           || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true))
         &amp;&amp; request.resource.data.role == resource.data.role
         &amp;&amp; (isFull()
-            || (can(&#x27;manage_workers&#x27;) &amp;&amp; resource.data.role == &#x27;worker&#x27;
-                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny([&#x27;perms&#x27;, &#x27;role&#x27;])));
+            || (can('manage_workers') &amp;&amp; resource.data.role == 'worker'
+                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny(['perms', 'role'])));
       allow delete: if false;
     }
     match /salaries/{uid} {
-      allow read: if can(&#x27;view_salary&#x27;) || request.auth.uid == uid;
-      allow write: if can(&#x27;view_salary&#x27;);
+      allow read: if can('view_salary') || request.auth.uid == uid;
+      allow write: if can('view_salary');
     }
 
     // ---------- dealers &amp; doctors ----------
-    match /dealers/{id} { allow read: if active(); allow write: if can(&#x27;manage_dealers&#x27;); }
-    match /doctors/{id} { allow read: if active(); allow write: if can(&#x27;manage_doctors&#x27;); }
+    match /dealers/{id} { allow read: if active(); allow write: if can('manage_dealers'); }
+    match /doctors/{id} { allow read: if active(); allow write: if can('manage_doctors'); }
 
     // ---------- duty records &amp; photos (cannot be edited or deleted) ----------
     match /events/{id} {
@@ -93,7 +93,7 @@ service cloud.firestore {
     }
 
     // ---------- 30-day GPS journey history ----------
-    // Each point is written by the employee&#x27;s own device; HR/admins read it.
+    // Each point is written by the employee's own device; HR/admins read it.
     // Clients cannot edit or delete a point — old points auto-expire via the
     // expiresAt field + a Firestore TTL policy (see JOURNEY_VERIFICATION_SETUP).
     match /location_history/{id} {
@@ -108,15 +108,15 @@ service cloud.firestore {
     // ---------- travel fares &amp; leave ----------
     match /expenses/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if can(&#x27;approve_ta&#x27;) &amp;&amp; resource.data.userId != request.auth.uid
+      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if can('approve_ta') &amp;&amp; resource.data.userId != request.auth.uid
                     &amp;&amp; (onlyStatusChange() || onlyVerification());
       allow delete: if false;
     }
     match /leaves/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if can(&#x27;approve_leave&#x27;) &amp;&amp; onlyStatusChange() &amp;&amp; resource.data.userId != request.auth.uid;
+      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if can('approve_leave') &amp;&amp; onlyStatusChange() &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
 
@@ -131,44 +131,44 @@ service cloud.firestore {
     }
 
     // ---------- products, depots, stock, promotions ----------
-    match /products/{id} { allow read: if active(); allow write: if can(&#x27;manage_products&#x27;); }
-    match /depots/{id} { allow read: if active(); allow write: if can(&#x27;manage_products&#x27;); }
-    match /promotions/{id} { allow read: if active(); allow write: if can(&#x27;manage_products&#x27;); }
+    match /products/{id} { allow read: if active(); allow write: if can('manage_products'); }
+    match /depots/{id} { allow read: if active(); allow write: if can('manage_products'); }
+    match /promotions/{id} { allow read: if active(); allow write: if can('manage_products'); }
     match /stock/{id} {
       allow read: if active();
-      allow write: if can(&#x27;manage_products&#x27;) || can(&#x27;approve_orders&#x27;);
+      allow write: if can('manage_products') || can('approve_orders');
     }
 
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
     match /orders/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
+      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
       allow update: if resource.data.userId != request.auth.uid
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly([&#x27;status&#x27;, &#x27;decidedBy&#x27;, &#x27;decidedAt&#x27;, &#x27;history&#x27;])
-        &amp;&amp; ((can(&#x27;review_orders&#x27;) &amp;&amp; resource.data.status == &#x27;pending&#x27;
-              &amp;&amp; request.resource.data.status in [&#x27;reviewed&#x27;, &#x27;rejected&#x27;])
-          || (can(&#x27;approve_orders&#x27;) &amp;&amp; resource.data.status in [&#x27;pending&#x27;, &#x27;reviewed&#x27;]
-              &amp;&amp; request.resource.data.status in [&#x27;approved&#x27;, &#x27;rejected&#x27;]));
+          .hasOnly(['status', 'decidedBy', 'decidedAt', 'history'])
+        &amp;&amp; ((can('review_orders') &amp;&amp; resource.data.status == 'pending'
+              &amp;&amp; request.resource.data.status in ['reviewed', 'rejected'])
+          || (can('approve_orders') &amp;&amp; resource.data.status in ['pending', 'reviewed']
+              &amp;&amp; request.resource.data.status in ['approved', 'rejected']));
       allow delete: if false;
     }
 
     // ---------- dues, collections, cash handover ----------
     match /dues/{id} {
       allow read: if active();
-      allow write: if can(&#x27;approve_orders&#x27;) || can(&#x27;approve_collections&#x27;);
+      allow write: if can('approve_orders') || can('approve_collections');
     }
     match /collections/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if can(&#x27;approve_collections&#x27;) &amp;&amp; onlyStatusChange()
+      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if can('approve_collections') &amp;&amp; onlyStatusChange()
                     &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
     match /handovers/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if can(&#x27;approve_collections&#x27;) &amp;&amp; onlyStatusChange()
+      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if can('approve_collections') &amp;&amp; onlyStatusChange()
                     &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
@@ -176,14 +176,14 @@ service cloud.firestore {
     // ---------- targets &amp; tasks ----------
     match /targets/{id} {
       allow read: if isAdmin() || isOwner();
-      allow write: if can(&#x27;manage_targets&#x27;);
+      allow write: if can('manage_targets');
     }
     match /tasks/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create, delete: if can(&#x27;manage_tasks&#x27;);
-      allow update: if can(&#x27;manage_tasks&#x27;)
+      allow create, delete: if can('manage_tasks');
+      allow update: if can('manage_tasks')
         || (isOwner() &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-             [&#x27;status&#x27;, &#x27;startedAt&#x27;, &#x27;completedAt&#x27;, &#x27;report&#x27;, &#x27;startedLat&#x27;, &#x27;startedLng&#x27;, &#x27;completedLat&#x27;, &#x27;completedLng&#x27;]));
+             ['status', 'startedAt', 'completedAt', 'report', 'startedLat', 'startedLng', 'completedLat', 'completedLng']));
     }
 
     // ---------- farmers ----------
@@ -197,9 +197,9 @@ service cloud.firestore {
     // ---------- account requests (approved only by Full-access Admins) ----------
     match /requests/{uid} {
       allow create: if signedIn() &amp;&amp; request.auth.uid == uid
-        &amp;&amp; request.resource.data.status == &#x27;pending&#x27;
+        &amp;&amp; request.resource.data.status == 'pending'
         &amp;&amp; request.resource.data.id == uid
-        &amp;&amp; request.resource.data.wantRole in [&#x27;staff&#x27;, &#x27;admin&#x27;];
+        &amp;&amp; request.resource.data.wantRole in ['staff', 'admin'];
       allow read: if isFull() || (signedIn() &amp;&amp; request.auth.uid == uid);
       allow update: if isFull();
       allow delete: if false;
@@ -209,8 +209,8 @@ service cloud.firestore {
     match /flags/{id} {
       allow read: if isAdmin() || isOwner();
       allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.cleared == false;
-      allow update: if (isFull() || can(&#x27;manage_workers&#x27;))
-        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly([&#x27;cleared&#x27;, &#x27;clearedBy&#x27;]);
+      allow update: if (isFull() || can('manage_workers'))
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cleared', 'clearedBy']);
       allow delete: if false;
     }
 
@@ -225,6 +225,27 @@ service cloud.firestore {
       allow read, write: if signedIn() &amp;&amp; request.auth.uid == uid;
     }
 
+    // ---------- accounts &amp; audit (Full-access Admins + "Accounts &amp; audit" permission) ----------
+    match /costs/{id} {
+      allow read, write: if can('view_accounts');
+    }
+    match /company_expenses/{id} {
+      allow read: if can('view_accounts');
+      allow create: if can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
+        &amp;&amp; request.resource.data.voided == false;
+      // never deleted: a wrong entry can only be cancelled, with a reason
+      allow update: if can('view_accounts') &amp;&amp; resource.data.voided == false
+        &amp;&amp; request.resource.data.voided == true
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
+      allow delete: if false;
+    }
+    match /audits/{month} {
+      allow read: if can('view_accounts');
+      allow create, update: if can('view_accounts') &amp;&amp; request.resource.data.checkedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     // =================== TEST COPY (separate test_ data) ===================
 
 
@@ -233,19 +254,19 @@ service cloud.firestore {
     function t_userDoc() { return /databases/$(database)/documents/test_users/$(request.auth.uid); }
     function t_me() { return get(t_userDoc()).data; }
     function t_active() { return t_signedIn() &amp;&amp; exists(t_userDoc()) &amp;&amp; t_me().active == true; }
-    function t_isFull() { return t_active() &amp;&amp; t_me().role == &#x27;super&#x27;; }
-    function t_isAdmin() { return t_active() &amp;&amp; (t_me().role == &#x27;super&#x27; || t_me().role == &#x27;restricted&#x27;); }
-    function t_can(p) { return t_isFull() || (t_active() &amp;&amp; t_me().role == &#x27;restricted&#x27; &amp;&amp; p in t_me().perms); }
+    function t_isFull() { return t_active() &amp;&amp; t_me().role == 'super'; }
+    function t_isAdmin() { return t_active() &amp;&amp; (t_me().role == 'super' || t_me().role == 'restricted'); }
+    function t_can(p) { return t_isFull() || (t_active() &amp;&amp; t_me().role == 'restricted' &amp;&amp; p in t_me().perms); }
     function t_notSetUp() { return !exists(/databases/$(database)/documents/test_meta/setup); }
     function t_own() { return t_signedIn() &amp;&amp; request.resource.data.userId == request.auth.uid; }
     function t_isOwner() { return t_signedIn() &amp;&amp; resource.data.userId == request.auth.uid; }
     function t_onlyStatusChange() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly([&#x27;status&#x27;, &#x27;decidedBy&#x27;, &#x27;decidedAt&#x27;]);
+        .hasOnly(['status', 'decidedBy', 'decidedAt']);
     }
     function t_onlyVerification() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly([&#x27;journeyVerification&#x27;]);
+        .hasOnly(['journeyVerification']);
     }
 
     // ---------- setup &amp; settings ----------
@@ -263,27 +284,27 @@ service cloud.firestore {
     match /test_users/{uid} {
       allow read: if t_isAdmin() || request.auth.uid == uid;
       allow create: if
-        (request.auth.uid == uid &amp;&amp; t_notSetUp() &amp;&amp; request.resource.data.role == &#x27;super&#x27;)
+        (request.auth.uid == uid &amp;&amp; t_notSetUp() &amp;&amp; request.resource.data.role == 'super')
         || t_isFull()
-        || (t_can(&#x27;manage_workers&#x27;) &amp;&amp; request.resource.data.role == &#x27;worker&#x27;);
+        || (t_can('manage_workers') &amp;&amp; request.resource.data.role == 'worker');
       allow update: if
         // full-access admins can never be demoted or disabled
-        (resource.data.role != &#x27;super&#x27;
-           || (request.resource.data.role == &#x27;super&#x27; &amp;&amp; request.resource.data.active == true))
+        (resource.data.role != 'super'
+           || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true))
         &amp;&amp; request.resource.data.role == resource.data.role
         &amp;&amp; (t_isFull()
-            || (t_can(&#x27;manage_workers&#x27;) &amp;&amp; resource.data.role == &#x27;worker&#x27;
-                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny([&#x27;perms&#x27;, &#x27;role&#x27;])));
+            || (t_can('manage_workers') &amp;&amp; resource.data.role == 'worker'
+                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny(['perms', 'role'])));
       allow delete: if false;
     }
     match /test_salaries/{uid} {
-      allow read: if t_can(&#x27;view_salary&#x27;) || request.auth.uid == uid;
-      allow write: if t_can(&#x27;view_salary&#x27;);
+      allow read: if t_can('view_salary') || request.auth.uid == uid;
+      allow write: if t_can('view_salary');
     }
 
     // ---------- dealers &amp; doctors ----------
-    match /test_dealers/{id} { allow read: if t_active(); allow write: if t_can(&#x27;manage_dealers&#x27;); }
-    match /test_doctors/{id} { allow read: if t_active(); allow write: if t_can(&#x27;manage_doctors&#x27;); }
+    match /test_dealers/{id} { allow read: if t_active(); allow write: if t_can('manage_dealers'); }
+    match /test_doctors/{id} { allow read: if t_active(); allow write: if t_can('manage_doctors'); }
 
     // ---------- duty records &amp; photos (cannot be edited or deleted) ----------
     match /test_events/{id} {
@@ -315,15 +336,15 @@ service cloud.firestore {
     // ---------- travel fares &amp; leave ----------
     match /test_expenses/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if t_can(&#x27;approve_ta&#x27;) &amp;&amp; resource.data.userId != request.auth.uid
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if t_can('approve_ta') &amp;&amp; resource.data.userId != request.auth.uid
                     &amp;&amp; (t_onlyStatusChange() || t_onlyVerification());
       allow delete: if false;
     }
     match /test_leaves/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if t_can(&#x27;approve_leave&#x27;) &amp;&amp; t_onlyStatusChange() &amp;&amp; resource.data.userId != request.auth.uid;
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if t_can('approve_leave') &amp;&amp; t_onlyStatusChange() &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
 
@@ -336,44 +357,44 @@ service cloud.firestore {
     }
 
     // ---------- products, depots, stock, promotions ----------
-    match /test_products/{id} { allow read: if t_active(); allow write: if t_can(&#x27;manage_products&#x27;); }
-    match /test_depots/{id} { allow read: if t_active(); allow write: if t_can(&#x27;manage_products&#x27;); }
-    match /test_promotions/{id} { allow read: if t_active(); allow write: if t_can(&#x27;manage_products&#x27;); }
+    match /test_products/{id} { allow read: if t_active(); allow write: if t_can('manage_products'); }
+    match /test_depots/{id} { allow read: if t_active(); allow write: if t_can('manage_products'); }
+    match /test_promotions/{id} { allow read: if t_active(); allow write: if t_can('manage_products'); }
     match /test_stock/{id} {
       allow read: if t_active();
-      allow write: if t_can(&#x27;manage_products&#x27;) || t_can(&#x27;approve_orders&#x27;);
+      allow write: if t_can('manage_products') || t_can('approve_orders');
     }
 
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
     match /test_orders/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
       allow update: if resource.data.userId != request.auth.uid
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly([&#x27;status&#x27;, &#x27;decidedBy&#x27;, &#x27;decidedAt&#x27;, &#x27;history&#x27;])
-        &amp;&amp; ((t_can(&#x27;review_orders&#x27;) &amp;&amp; resource.data.status == &#x27;pending&#x27;
-              &amp;&amp; request.resource.data.status in [&#x27;reviewed&#x27;, &#x27;rejected&#x27;])
-          || (t_can(&#x27;approve_orders&#x27;) &amp;&amp; resource.data.status in [&#x27;pending&#x27;, &#x27;reviewed&#x27;]
-              &amp;&amp; request.resource.data.status in [&#x27;approved&#x27;, &#x27;rejected&#x27;]));
+          .hasOnly(['status', 'decidedBy', 'decidedAt', 'history'])
+        &amp;&amp; ((t_can('review_orders') &amp;&amp; resource.data.status == 'pending'
+              &amp;&amp; request.resource.data.status in ['reviewed', 'rejected'])
+          || (t_can('approve_orders') &amp;&amp; resource.data.status in ['pending', 'reviewed']
+              &amp;&amp; request.resource.data.status in ['approved', 'rejected']));
       allow delete: if false;
     }
 
     // ---------- dues, collections, cash handover ----------
     match /test_dues/{id} {
       allow read: if t_active();
-      allow write: if t_can(&#x27;approve_orders&#x27;) || t_can(&#x27;approve_collections&#x27;);
+      allow write: if t_can('approve_orders') || t_can('approve_collections');
     }
     match /test_collections/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if t_can(&#x27;approve_collections&#x27;) &amp;&amp; t_onlyStatusChange()
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if t_can('approve_collections') &amp;&amp; t_onlyStatusChange()
                     &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
     match /test_handovers/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == &#x27;pending&#x27;;
-      allow update: if t_can(&#x27;approve_collections&#x27;) &amp;&amp; t_onlyStatusChange()
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
+      allow update: if t_can('approve_collections') &amp;&amp; t_onlyStatusChange()
                     &amp;&amp; resource.data.userId != request.auth.uid;
       allow delete: if false;
     }
@@ -381,14 +402,14 @@ service cloud.firestore {
     // ---------- targets &amp; tasks ----------
     match /test_targets/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow write: if t_can(&#x27;manage_targets&#x27;);
+      allow write: if t_can('manage_targets');
     }
     match /test_tasks/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create, delete: if t_can(&#x27;manage_tasks&#x27;);
-      allow update: if t_can(&#x27;manage_tasks&#x27;)
+      allow create, delete: if t_can('manage_tasks');
+      allow update: if t_can('manage_tasks')
         || (t_isOwner() &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-             [&#x27;status&#x27;, &#x27;startedAt&#x27;, &#x27;completedAt&#x27;, &#x27;report&#x27;, &#x27;startedLat&#x27;, &#x27;startedLng&#x27;, &#x27;completedLat&#x27;, &#x27;completedLng&#x27;]));
+             ['status', 'startedAt', 'completedAt', 'report', 'startedLat', 'startedLng', 'completedLat', 'completedLng']));
     }
 
     // ---------- farmers ----------
@@ -401,9 +422,9 @@ service cloud.firestore {
     // ---------- account requests (approved only by Full-access Admins) ----------
     match /test_requests/{uid} {
       allow create: if t_signedIn() &amp;&amp; request.auth.uid == uid
-        &amp;&amp; request.resource.data.status == &#x27;pending&#x27;
+        &amp;&amp; request.resource.data.status == 'pending'
         &amp;&amp; request.resource.data.id == uid
-        &amp;&amp; request.resource.data.wantRole in [&#x27;staff&#x27;, &#x27;admin&#x27;];
+        &amp;&amp; request.resource.data.wantRole in ['staff', 'admin'];
       allow read: if t_isFull() || (t_signedIn() &amp;&amp; request.auth.uid == uid);
       allow update: if t_isFull();
       allow delete: if false;
@@ -413,8 +434,8 @@ service cloud.firestore {
     match /test_flags/{id} {
       allow read: if t_isAdmin() || t_isOwner();
       allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.cleared == false;
-      allow update: if (t_isFull() || t_can(&#x27;manage_workers&#x27;))
-        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly([&#x27;cleared&#x27;, &#x27;clearedBy&#x27;]);
+      allow update: if (t_isFull() || t_can('manage_workers'))
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cleared', 'clearedBy']);
       allow delete: if false;
     }
 
@@ -427,6 +448,27 @@ service cloud.firestore {
     // ---------- server time check ----------
     match /test_timesync/{uid} {
       allow read, write: if t_signedIn() &amp;&amp; request.auth.uid == uid;
+    }
+
+    // ---------- accounts &amp; audit (Full-access Admins + "Accounts &amp; audit" permission) ----------
+    match /test_costs/{id} {
+      allow read, write: if t_can('view_accounts');
+    }
+    match /test_company_expenses/{id} {
+      allow read: if t_can('view_accounts');
+      allow create: if t_can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
+        &amp;&amp; request.resource.data.voided == false;
+      // never deleted: a wrong entry can only be cancelled, with a reason
+      allow update: if t_can('view_accounts') &amp;&amp; resource.data.voided == false
+        &amp;&amp; request.resource.data.voided == true
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
+      allow delete: if false;
+    }
+    match /test_audits/{month} {
+      allow read: if t_can('view_accounts');
+      allow create, update: if t_can('view_accounts') &amp;&amp; request.resource.data.checkedBy == request.auth.uid;
+      allow delete: if false;
     }
   }
 }
