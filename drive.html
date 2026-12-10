@@ -32,6 +32,11 @@ const PROJECT = 'oneness-globe';
 const ROOT = 'Oneness Globe Bills';
 const BACKUPS = 'Oneness Globe Backups';
 
+// Opening the link in a browser shows this (to check the link works).
+function doGet() {
+  return ContentService.createTextOutput('OK - Oneness Globe Drive link works');
+}
+
 function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents);
