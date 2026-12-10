@@ -154,7 +154,10 @@ service cloud.firestore {
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
     match /orders/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create: if active() &amp;&amp; own() &amp;&amp; request.resource.data.status == 'pending';
+      allow create: if active() &amp;&amp; own() &amp;&amp; (request.resource.data.status == 'pending'
+        // wholesale sale by an admin is final at once
+        || (can('approve_orders') &amp;&amp; request.resource.data.wholesale == true
+            &amp;&amp; request.resource.data.status == 'approved' &amp;&amp; request.resource.data.kind == 'sale'));
       allow update: if resource.data.userId != request.auth.uid
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['status', 'decidedBy', 'decidedAt', 'history'])
@@ -401,7 +404,10 @@ service cloud.firestore {
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
     match /test_orders/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; request.resource.data.status == 'pending';
+      allow create: if t_active() &amp;&amp; t_own() &amp;&amp; (request.resource.data.status == 'pending'
+        // wholesale sale by an admin is final at once
+        || (t_can('approve_orders') &amp;&amp; request.resource.data.wholesale == true
+            &amp;&amp; request.resource.data.status == 'approved' &amp;&amp; request.resource.data.kind == 'sale'));
       allow update: if resource.data.userId != request.auth.uid
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['status', 'decidedBy', 'decidedAt', 'history'])
