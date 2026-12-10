@@ -23,7 +23,14 @@ service cloud.firestore {
     function active() { return signedIn() &amp;&amp; exists(userDoc()) &amp;&amp; me().active == true; }
     function isFull() { return active() &amp;&amp; me().role == 'super'; }
     function isAdmin() { return active() &amp;&amp; (me().role == 'super' || me().role == 'restricted'); }
-    function can(p) { return isFull() || (active() &amp;&amp; me().role == 'restricted' &amp;&amp; p in me().perms); }
+    // 'super' = Master Admin (only 1). 'restricted' = Admin: the same fixed
+    // list for every Admin (Perm.adminSet in db.dart). Admins approve daily work
+    // and add MPOs; they never remove/block staff or delete/cancel records.
+    function can(p) {
+      return isFull() || (active() &amp;&amp; me().role == 'restricted' &amp;&amp; p in
+        ['approve_leave', 'approve_ta', 'review_orders', 'approve_orders', 'approve_collections',
+         'view_accounts', 'manage_workers', 'manage_dealers', 'manage_doctors', 'manage_tasks']);
+    }
     function notSetUp() { return !exists(/databases/$(database)/documents/meta/setup); }
     function own() { return signedIn() &amp;&amp; request.resource.data.userId == request.auth.uid; }
     function isOwner() { return signedIn() &amp;&amp; resource.data.userId == request.auth.uid; }
@@ -59,13 +66,13 @@ service cloud.firestore {
         || isFull()
         || (can('manage_workers') &amp;&amp; request.resource.data.role == 'worker');
       allow update: if
-        // full-access admins can never be demoted or disabled
-        (resource.data.role != 'super'
-           || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true))
-        &amp;&amp; request.resource.data.role == resource.data.role
-        &amp;&amp; (isFull()
-            || (can('manage_workers') &amp;&amp; resource.data.role == 'worker'
-                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny(['perms', 'role'])));
+        // The Master Admin can change anyone else (role, block); his own
+        // account always stays Master and active.
+        (isFull() &amp;&amp; (uid != request.auth.uid
+            || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true)))
+        // Admins may only correct an MPO's name (never block, remove or change role).
+        || (can('manage_workers') &amp;&amp; resource.data.role == 'worker'
+            &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));
       allow delete: if false;
     }
     match /salaries/{uid} {
@@ -74,8 +81,8 @@ service cloud.firestore {
     }
 
     // ---------- dealers &amp; doctors ----------
-    match /dealers/{id} { allow read: if active(); allow write: if can('manage_dealers'); }
-    match /doctors/{id} { allow read: if active(); allow write: if can('manage_doctors'); }
+    match /dealers/{id} { allow read: if active(); allow create, update: if can('manage_dealers'); allow delete: if isFull(); }
+    match /doctors/{id} { allow read: if active(); allow create, update: if can('manage_doctors'); allow delete: if isFull(); }
 
     // ---------- duty records &amp; photos (cannot be edited or deleted) ----------
     match /events/{id} {
@@ -140,7 +147,8 @@ service cloud.firestore {
     match /promotions/{id} { allow read: if active(); allow write: if can('manage_products'); }
     match /stock/{id} {
       allow read: if active();
-      allow write: if can('manage_products') || can('approve_orders');
+      allow create, update: if can('manage_products') || can('approve_orders');
+      allow delete: if isFull();
     }
 
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
@@ -160,7 +168,8 @@ service cloud.firestore {
     // ---------- dues, collections, cash handover ----------
     match /dues/{id} {
       allow read: if active();
-      allow write: if can('approve_orders') || can('approve_collections');
+      allow create, update: if can('approve_orders') || can('approve_collections');
+      allow delete: if isFull();
     }
     match /collections/{id} {
       allow read: if isAdmin() || isOwner();
@@ -184,7 +193,8 @@ service cloud.firestore {
     }
     match /tasks/{id} {
       allow read: if isAdmin() || isOwner();
-      allow create, delete: if can('manage_tasks');
+      allow create: if can('manage_tasks');
+      allow delete: if isFull();
       allow update: if can('manage_tasks')
         || (isOwner() &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(
              ['status', 'startedAt', 'completedAt', 'report', 'startedLat', 'startedLng', 'completedLat', 'completedLng']));
@@ -231,14 +241,15 @@ service cloud.firestore {
 
     // ---------- accounts &amp; audit (Full-access Admins + "Accounts &amp; audit" permission) ----------
     match /costs/{id} {
-      allow read, write: if can('view_accounts');
+      allow read: if can('view_accounts');
+      allow write: if isFull();
     }
     match /company_expenses/{id} {
       allow read: if can('view_accounts');
       allow create: if can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
         &amp;&amp; request.resource.data.voided == false;
       // never deleted: a wrong entry can only be cancelled, with a reason
-      allow update: if can('view_accounts') &amp;&amp; resource.data.voided == false
+      allow update: if isFull() &amp;&amp; resource.data.voided == false
         &amp;&amp; request.resource.data.voided == true
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
@@ -252,7 +263,6 @@ service cloud.firestore {
 
     // =================== TEST COPY (separate test_ data) ===================
 
-
     // ---------- helpers ----------
     function t_signedIn() { return request.auth != null; }
     function t_userDoc() { return /databases/$(database)/documents/test_users/$(request.auth.uid); }
@@ -260,7 +270,14 @@ service cloud.firestore {
     function t_active() { return t_signedIn() &amp;&amp; exists(t_userDoc()) &amp;&amp; t_me().active == true; }
     function t_isFull() { return t_active() &amp;&amp; t_me().role == 'super'; }
     function t_isAdmin() { return t_active() &amp;&amp; (t_me().role == 'super' || t_me().role == 'restricted'); }
-    function t_can(p) { return t_isFull() || (t_active() &amp;&amp; t_me().role == 'restricted' &amp;&amp; p in t_me().perms); }
+    // 'super' = Master Admin (only 1). 'restricted' = Admin: the same fixed
+    // list for every Admin (Perm.adminSet in db.dart). Admins approve daily work
+    // and add MPOs; they never remove/block staff or delete/cancel records.
+    function t_can(p) {
+      return t_isFull() || (t_active() &amp;&amp; t_me().role == 'restricted' &amp;&amp; p in
+        ['approve_leave', 'approve_ta', 'review_orders', 'approve_orders', 'approve_collections',
+         'view_accounts', 'manage_workers', 'manage_dealers', 'manage_doctors', 'manage_tasks']);
+    }
     function t_notSetUp() { return !exists(/databases/$(database)/documents/test_meta/setup); }
     function t_own() { return t_signedIn() &amp;&amp; request.resource.data.userId == request.auth.uid; }
     function t_isOwner() { return t_signedIn() &amp;&amp; resource.data.userId == request.auth.uid; }
@@ -296,13 +313,13 @@ service cloud.firestore {
         || t_isFull()
         || (t_can('manage_workers') &amp;&amp; request.resource.data.role == 'worker');
       allow update: if
-        // full-access admins can never be demoted or disabled
-        (resource.data.role != 'super'
-           || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true))
-        &amp;&amp; request.resource.data.role == resource.data.role
-        &amp;&amp; (t_isFull()
-            || (t_can('manage_workers') &amp;&amp; resource.data.role == 'worker'
-                &amp;&amp; !request.resource.data.diff(resource.data).affectedKeys().hasAny(['perms', 'role'])));
+        // The Master Admin can change anyone else (role, block); his own
+        // account always stays Master and active.
+        (t_isFull() &amp;&amp; (uid != request.auth.uid
+            || (request.resource.data.role == 'super' &amp;&amp; request.resource.data.active == true)))
+        // Admins may only correct an MPO's name (never block, remove or change role).
+        || (t_can('manage_workers') &amp;&amp; resource.data.role == 'worker'
+            &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));
       allow delete: if false;
     }
     match /test_salaries/{uid} {
@@ -311,8 +328,8 @@ service cloud.firestore {
     }
 
     // ---------- dealers &amp; doctors ----------
-    match /test_dealers/{id} { allow read: if t_active(); allow write: if t_can('manage_dealers'); }
-    match /test_doctors/{id} { allow read: if t_active(); allow write: if t_can('manage_doctors'); }
+    match /test_dealers/{id} { allow read: if t_active(); allow create, update: if t_can('manage_dealers'); allow delete: if t_isFull(); }
+    match /test_doctors/{id} { allow read: if t_active(); allow create, update: if t_can('manage_doctors'); allow delete: if t_isFull(); }
 
     // ---------- duty records &amp; photos (cannot be edited or deleted) ----------
     match /test_events/{id} {
@@ -324,6 +341,7 @@ service cloud.firestore {
       allow read: if t_isAdmin() || t_isOwner();
       allow create: if t_active() &amp;&amp; t_own();
       allow update: if false;
+      // Admins may delete only already-expired photos (in-app auto-cleanup).
       allow delete: if t_isAdmin() &amp;&amp; resource.data.expiresAt is timestamp
                     &amp;&amp; resource.data.expiresAt &lt; request.time;
     }
@@ -333,10 +351,14 @@ service cloud.firestore {
     }
 
     // ---------- 30-day GPS journey history ----------
+    // Each point is written by the employee's own device; HR/admins read it.
+    // Clients cannot edit or delete a point — old points auto-expire via the
+    // expiresAt field + a Firestore TTL policy (see JOURNEY_VERIFICATION_SETUP).
     match /test_location_history/{id} {
       allow read: if t_isAdmin() || t_isOwner();
       allow create: if t_active() &amp;&amp; t_own();
       allow update: if false;
+      // Admins may delete only already-expired points (in-app auto-cleanup).
       allow delete: if t_isAdmin() &amp;&amp; resource.data.expiresAt is timestamp
                     &amp;&amp; resource.data.expiresAt &lt; request.time;
     }
@@ -359,6 +381,8 @@ service cloud.firestore {
     // ---------- activity log (only full-access admins can read; nobody can edit) ----------
     match /test_logs/{id} {
       allow read: if t_isFull();
+      // Only real, active employees can write logs (stops junk/quota abuse from
+      // stray accounts). The setup window is still allowed so first-run works.
       allow create: if (t_active() || (t_signedIn() &amp;&amp; t_notSetUp()))
                     &amp;&amp; request.resource.data.by == request.auth.uid;
       allow update, delete: if false;
@@ -370,7 +394,8 @@ service cloud.firestore {
     match /test_promotions/{id} { allow read: if t_active(); allow write: if t_can('manage_products'); }
     match /test_stock/{id} {
       allow read: if t_active();
-      allow write: if t_can('manage_products') || t_can('approve_orders');
+      allow create, update: if t_can('manage_products') || t_can('approve_orders');
+      allow delete: if t_isFull();
     }
 
     // ---------- orders (MPO submits; review -&gt; final approval) ----------
@@ -390,7 +415,8 @@ service cloud.firestore {
     // ---------- dues, collections, cash handover ----------
     match /test_dues/{id} {
       allow read: if t_active();
-      allow write: if t_can('approve_orders') || t_can('approve_collections');
+      allow create, update: if t_can('approve_orders') || t_can('approve_collections');
+      allow delete: if t_isFull();
     }
     match /test_collections/{id} {
       allow read: if t_isAdmin() || t_isOwner();
@@ -414,7 +440,8 @@ service cloud.firestore {
     }
     match /test_tasks/{id} {
       allow read: if t_isAdmin() || t_isOwner();
-      allow create, delete: if t_can('manage_tasks');
+      allow create: if t_can('manage_tasks');
+      allow delete: if t_isFull();
       allow update: if t_can('manage_tasks')
         || (t_isOwner() &amp;&amp; request.resource.data.diff(resource.data).affectedKeys().hasOnly(
              ['status', 'startedAt', 'completedAt', 'report', 'startedLat', 'startedLng', 'completedLat', 'completedLng']));
@@ -423,6 +450,7 @@ service cloud.firestore {
     // ---------- farmers ----------
     match /test_farmers/{id} {
       allow read, create: if t_active();
+      // Only the MPO who added a farmer (or an admin) can edit it.
       allow update: if t_active() &amp;&amp; (t_isAdmin() || resource.data.addedBy == request.auth.uid);
       allow delete: if false;
     }
@@ -460,14 +488,15 @@ service cloud.firestore {
 
     // ---------- accounts &amp; audit (Full-access Admins + "Accounts &amp; audit" permission) ----------
     match /test_costs/{id} {
-      allow read, write: if t_can('view_accounts');
+      allow read: if t_can('view_accounts');
+      allow write: if t_isFull();
     }
     match /test_company_expenses/{id} {
       allow read: if t_can('view_accounts');
       allow create: if t_can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
         &amp;&amp; request.resource.data.voided == false;
       // never deleted: a wrong entry can only be cancelled, with a reason
-      allow update: if t_can('view_accounts') &amp;&amp; resource.data.voided == false
+      allow update: if t_isFull() &amp;&amp; resource.data.voided == false
         &amp;&amp; request.resource.data.voided == true
         &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
