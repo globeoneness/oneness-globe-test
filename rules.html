@@ -264,6 +264,55 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- ERP: suppliers, purchases, batches, damaged stock, cash &amp; bank, payroll ----------
+    // Admins enter records; only the Master Admin cancels them (never deleted).
+    function voidOnly() {
+      return resource.data.voided == false &amp;&amp; request.resource.data.voided == true
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
+    }
+    function newRecord() {
+      return can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
+        &amp;&amp; request.resource.data.voided == false;
+    }
+    match /suppliers/{id} { allow read, create, update: if can('view_accounts'); allow delete: if isFull(); }
+    match /sdues/{id} { allow read, create, update: if can('view_accounts'); allow delete: if false; }
+    match /batches/{id} { allow read, create, update: if can('view_accounts'); allow delete: if isFull(); }
+    match /money_accounts/{id} { allow read, create, update: if can('view_accounts'); allow delete: if false; }
+    match /purchases/{id} {
+      allow read: if can('view_accounts');
+      allow create: if newRecord();
+      allow update: if isFull() &amp;&amp; voidOnly();
+      allow delete: if false;
+    }
+    match /supplier_payments/{id} {
+      allow read: if can('view_accounts');
+      allow create: if newRecord();
+      allow update: if isFull() &amp;&amp; voidOnly();
+      allow delete: if false;
+    }
+    match /damages/{id} {
+      allow read: if can('view_accounts');
+      allow create: if newRecord();
+      allow update: if isFull() &amp;&amp; voidOnly();
+      allow delete: if false;
+    }
+    match /cashbook/{id} {
+      allow read: if can('view_accounts');
+      allow create: if newRecord();
+      allow update: if isFull() &amp;&amp; voidOnly();
+      allow delete: if false;
+    }
+    match /payroll/{id} {
+      allow read, create: if can('view_salary');
+      allow update: if can('view_salary') &amp;&amp; resource.data.status != 'paid';
+      allow delete: if false;
+    }
+    match /advances/{id} {
+      allow read, create: if can('view_salary');
+      allow update, delete: if false;
+    }
+
     // =================== TEST COPY (separate test_ data) ===================
 
     // ---------- helpers ----------
@@ -512,6 +561,55 @@ service cloud.firestore {
       allow read: if t_can('view_accounts');
       allow create, update: if t_can('view_accounts') &amp;&amp; request.resource.data.checkedBy == request.auth.uid;
       allow delete: if false;
+    }
+
+    // ---------- ERP: suppliers, purchases, batches, damaged stock, cash &amp; bank, payroll ----------
+    // Admins enter records; only the Master Admin cancels them (never deleted).
+    function t_voidOnly() {
+      return resource.data.voided == false &amp;&amp; request.resource.data.voided == true
+        &amp;&amp; request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['voided', 'voidedBy', 'voidedAt', 'voidReason']);
+    }
+    function t_newRecord() {
+      return t_can('view_accounts') &amp;&amp; request.resource.data.by == request.auth.uid
+        &amp;&amp; request.resource.data.voided == false;
+    }
+    match /test_suppliers/{id} { allow read, create, update: if t_can('view_accounts'); allow delete: if t_isFull(); }
+    match /test_sdues/{id} { allow read, create, update: if t_can('view_accounts'); allow delete: if false; }
+    match /test_batches/{id} { allow read, create, update: if t_can('view_accounts'); allow delete: if t_isFull(); }
+    match /test_money_accounts/{id} { allow read, create, update: if t_can('view_accounts'); allow delete: if false; }
+    match /test_purchases/{id} {
+      allow read: if t_can('view_accounts');
+      allow create: if t_newRecord();
+      allow update: if t_isFull() &amp;&amp; t_voidOnly();
+      allow delete: if false;
+    }
+    match /test_supplier_payments/{id} {
+      allow read: if t_can('view_accounts');
+      allow create: if t_newRecord();
+      allow update: if t_isFull() &amp;&amp; t_voidOnly();
+      allow delete: if false;
+    }
+    match /test_damages/{id} {
+      allow read: if t_can('view_accounts');
+      allow create: if t_newRecord();
+      allow update: if t_isFull() &amp;&amp; t_voidOnly();
+      allow delete: if false;
+    }
+    match /test_cashbook/{id} {
+      allow read: if t_can('view_accounts');
+      allow create: if t_newRecord();
+      allow update: if t_isFull() &amp;&amp; t_voidOnly();
+      allow delete: if false;
+    }
+    match /test_payroll/{id} {
+      allow read, create: if t_can('view_salary');
+      allow update: if t_can('view_salary') &amp;&amp; resource.data.status != 'paid';
+      allow delete: if false;
+    }
+    match /test_advances/{id} {
+      allow read, create: if t_can('view_salary');
+      allow update, delete: if false;
     }
   }
 }
